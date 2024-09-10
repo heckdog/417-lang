@@ -13,13 +13,15 @@ use std::collections::HashMap;
 
 // Source: https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html
 // This enum is used to hold the result of a expression's evaluation.
+#[derive(Clone)]  // the compiler suggested this and it worked
 enum ExprResult {
     Int(i64),
-    String(String)
+    String(String),
+    FunctionPointer(i64)  // TODO: point this to some other list of functions.
 }
 
 
-fn eval_expression(json_value: Value, environment: HashMap<String, i64>) -> Result<ExprResult> {
+fn eval_expression(json_value: Value, environment: HashMap<String, ExprResult>) -> Result<ExprResult> {
     let result: ExprResult = match json_value {
         // Docs for Values: 
         Value::Number(number_value) => {
@@ -57,18 +59,21 @@ fn eval_expression(json_value: Value, environment: HashMap<String, i64>) -> Resu
                 };
 
                 // Next, make sure identifier exists in the current environment.
-                let identifier_value: i64 = match environment.get(&identifier_name) {
-                    Some(value) => *value,
+                let identifier_value: ExprResult = match environment.get(&identifier_name) {
+                    Some(value) => value.clone(),  // feels wrong but ok
                     None => {
                         eprintln!("Error: Identifier '{identifier_name}' not defined in scope.");
                         exit(1);
                     }
                 };
-
-                // If we made it here, we have our value. Return that.
-                ExprResult::Int(identifier_value)
+                identifier_value
             }
             else if object_value.contains_key("Application") {
+                // TODO: Determine the function by calling eval_expr. Return should be of type FunctionPointer
+                // TODO: If arguments are not yet evaluated, resurively call eval_expression
+                // TODO: All functions should take as parameters "ExprResult". Functions can probably determine if they have the wrong type
+
+
                 todo!("Functions not yet handled!");
             }
             else {
@@ -87,10 +92,12 @@ fn main() {
 
     // https://doc.rust-lang.org/book/ch08-03-hash-maps.html
     // Environment
-    let mut environment: HashMap<String, i64> = HashMap::new();
-    environment.insert(String::from("x"), 10);
-    environment.insert(String::from("v"), 5);
-    environment.insert(String::from("i"), 1);
+    let mut environment: HashMap<String, ExprResult> = HashMap::new();
+    environment.insert(String::from("x"), ExprResult::Int(10));
+    environment.insert(String::from("v"), ExprResult::Int(5));
+    environment.insert(String::from("i"), ExprResult::Int(1));
+    environment.insert(String::from("add"), ExprResult::FunctionPointer(1));
+    environment.insert(String::from("sub"), ExprResult::FunctionPointer(2));
     // TODO: change type
 
     // Read value into input_value
@@ -121,6 +128,7 @@ fn main() {
     // Possible source? https://stackoverflow.com/questions/43113790
     match expression {
         ExprResult::Int(int) => println!("{int}"),
-        ExprResult::String(string) => println!("\"{string}\"")
+        ExprResult::String(string) => println!("\"{string}\""),
+        ExprResult::FunctionPointer(index) => println!("(built-in function at index {index})")
     };
 }
