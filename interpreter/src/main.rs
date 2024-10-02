@@ -21,7 +21,8 @@ use std::vec::Vec;
 enum ExprResult {
     Int(i64),
     String(String),
-    FunctionPointer(usize)  // TODO: point this to some other list of functions.
+    FunctionPointer(usize),  // TODO: point this to some other list of functions.
+    Bool(bool)
 }
 
 
@@ -73,6 +74,63 @@ fn sub(args: Vec<ExprResult>) -> ExprResult {
     }
 
     ExprResult::Int(total)
+}
+
+fn mul(args: Vec<ExprResult>) -> ExprResult {
+    let mut product: i64 = 1;
+    for x in args.iter() {
+        match x {
+            ExprResult::Int(val) => product *= val,
+            _ => {
+                eprintln!("Error: mul() only takes integer parameters");
+                exit(1)
+            }
+        } 
+    }
+
+    ExprResult::Int(product)
+}
+
+fn equals(args: Vec<ExprResult>) -> ExprResult {
+    if args.len() != 2 {
+        eprintln!("Error: = operator only takes 2 arguments");
+        exit(1);
+    }
+
+    let expr0 = &args[0];
+    let expr1 = &args[1];
+    
+    let result: ExprResult = match expr0 {
+        ExprResult::Int(int0) => {
+            match expr1 {
+                ExprResult::Int(int1) => {
+                    ExprResult::Bool(int0 == int1)  // this value propagates up all the match statements to put into "result"
+                }
+                _ => {
+                    eprintln!("Error: incompatible types used for = function.");
+                    exit(1);
+                }
+            }
+        }
+        _ => {
+            eprintln!("Error: = only matches numbers");
+            exit(1);
+        }
+    };
+    return result
+}
+
+/**
+ * Prints the expressions using their "to_string" method.
+ * Puts spaces in between each term.
+ */
+fn print_expr(args: Vec<ExprResult>) -> ExprResult {
+    for x in args.iter() {
+        print!("{} ", expr_result_to_string(x.clone()));
+    }
+    println!(); // clear the row
+
+    ExprResult::Bool(true) // throwaway value
 }
 
 /// Evaluation ///
@@ -129,6 +187,136 @@ fn eval_expression(json_value: &Value,
                     }
                 };
                 identifier_value
+            }
+            else if object_value.contains_key("Lambda") {
+                /*
+                 * Lambda Function (Anonymous Function)
+                 * For this, we need to handle parameter bindings (in a cloned env)
+                 * and then pass that into a block to run on its own.
+                 * This looks like:
+                 * {"Lambda":[
+                 *      {"Parameters": [
+                 *          {"Identifier": "x"}, ...
+                 *      ]},
+                 *      {"Block": [<expr>, <expr>]}
+                 * ]}
+                 */
+
+                ExprResult::Bool(false)
+            }
+            else if object_value.contains_key("Block") {
+                // Block of code.
+                // A list of individual expressions to execute.
+                // Looks like {"Block": [<expr>, <expr>]}
+                // Returns the last value of the block, but executes all of them sequentially
+                let expression_array: Vec<Value> = match object_value.get("Block") {
+                    Some(value) => match value.as_array() {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Block is not a JSON array from parser.");
+                            exit(1);
+                        }
+                    }
+                    None => {
+                        eprintln!("Error: Block is no longer a Block. This should never happen.");
+                        exit(1);
+                    }
+                };
+
+                // Go expression by expression
+                let size = expression_array.len();
+                if size > 0 {
+                    for i in 0..size-1 {
+                        // throwaway these values.
+                        let _ = eval_expression(&expression_array[i], environment, functions);
+                    }
+
+                    // Return the final call.
+                    match eval_expression(&expression_array[size-1], environment, functions) {
+                        Ok(result) => result,
+                        Err(err) => {
+                            eprintln!("Error occured while handling block: {err}");
+                            exit(1);
+                        }
+                    }
+                } else {
+                    ExprResult::Bool(false) // Return a default value of false
+                }
+            }
+            else if object_value.contains_key("Cond") {
+                // Conditional statement. Looks like:
+                // "Cond":
+                // [{"Clause": [
+                //      <expr>, // condition
+                //      <expr>  // consequent
+                // ]}]
+
+                let clause_array: Vec<Value> = match object_value.get("Cond") {
+                    Some(value) => match value.as_array() {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Conditional is not a JSON array from parser.");
+                            exit(1);
+                        }
+                    }
+                    None => {
+                        eprintln!("Error: Cond is no longer an Cond. This should never happen.");
+                        exit(1);
+                    }
+                };
+
+                // Now we have an array of the clauses
+                // We need to go down the list, check the condition, and if it evaluates to true, THEN run the consequent
+                // If we do not find a passing condition by the end of the list, return false.
+
+                // Set a default result value of false just in case no test passes
+                let mut cond_result:ExprResult = ExprResult::Bool(false);
+
+                // Go through each test
+                let mut test_passed = false;
+                let size = clause_array.len();
+                let mut i = 0;
+                while !test_passed && i < size {
+                    let current_clause = &clause_array[i];
+
+                    // Get the test and consequent array
+                    let test_consequent_array = match current_clause.get("Clause") {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Cond Clause is malformed");
+                            exit(1);
+                        }
+                    };
+
+                    // we test element 0 to do the TEST part only.
+                    // also we use a ? to skip the Some/None check (we only proceed on Some)
+                    let test_expression = eval_expression(&test_consequent_array[0], environment, functions)?;
+                    match test_expression {
+                        ExprResult::Bool(bool_val) => {
+                            test_passed = bool_val;
+
+                            // If the test passed, run the consequent and store the result.
+                            if test_passed {
+                                cond_result = match eval_expression(&test_consequent_array[1], environment, functions) {
+                                    Ok(value) => value,
+                                    Err(_) => {
+                                        eprintln!("Error: Consequent did not return anything.");
+                                        exit(1);
+                                    }
+                                };
+                            }
+                        },
+                        _ => {
+                            eprintln!("Error: test in conditional evaluated to {} which is not a boolean", expr_result_to_string(test_expression));
+                            exit(1);
+                        }
+                    }
+
+                    i += 1; // cannot forget to increment
+                }
+
+
+                cond_result
             }
             else if object_value.contains_key("Application") {
                 // Value of "Application" Key should thus be of type Value::Array(Vec<Value>)
@@ -192,7 +380,7 @@ fn eval_expression(json_value: &Value,
                 function_result
             }
             else {
-                eprintln!("Error: Bad parsed object (Should be Identifier or Application)");
+                eprintln!("Error: Parsed object not recognized by interpreter");
                 exit(1);
             }
         }
@@ -201,6 +389,16 @@ fn eval_expression(json_value: &Value,
     
 
     Ok(result) // some sort of clone method to get reference, not really sure how it works, seen: https://doc.rust-lang.org/std/borrow/trait.ToOwned.html
+}
+
+// Display
+fn expr_result_to_string(expr_result: ExprResult) -> String {
+    match expr_result {
+        ExprResult::Int(int) => format!("{int}"),
+        ExprResult::String(string) => format!("\"{string}\""),
+        ExprResult::FunctionPointer(index) => format!("(built-in function at index {index})"),
+        ExprResult::Bool(bool_value) => format!("{bool_value}")
+    }
 }
 
 /// Main Code ///
@@ -215,13 +413,20 @@ fn main() {
     environment.insert(String::from("i"), ExprResult::Int(1));
     environment.insert(String::from("add"), ExprResult::FunctionPointer(0));
     environment.insert(String::from("sub"), ExprResult::FunctionPointer(1));
+    environment.insert(String::from("mul"), ExprResult::FunctionPointer(2));
+    environment.insert(String::from("true"), ExprResult::Bool(true));
+    environment.insert(String::from("false"), ExprResult::Bool(false));
+    environment.insert(String::from("="), ExprResult::FunctionPointer(3));
+    environment.insert(String::from("print"), ExprResult::FunctionPointer(4));
 
     // Functions List
     // Lots of types to ensure this works nicely.
     let mut functions: Vec<fn(Vec<ExprResult>) -> ExprResult> = Vec::new();
     functions.push(add);
     functions.push(sub);
-
+    functions.push(mul);
+    functions.push(equals);
+    functions.push(print_expr);
 
     // Read value into input_value
     let mut input_value = String::new();
@@ -250,9 +455,5 @@ fn main() {
     // TODO: Investigate std::format::display so that we can just call !println on the enum itself
     // Possible source? https://stackoverflow.com/questions/43113790
     // could format using https://doc.rust-lang.org/std/macro.format.html
-    match expression {
-        ExprResult::Int(int) => println!("{int}"),
-        ExprResult::String(string) => println!("\"{string}\""),
-        ExprResult::FunctionPointer(index) => println!("(built-in function at index {index})")
-    };
+    println!("{}", expr_result_to_string(expression));
 }
