@@ -200,6 +200,14 @@ fn eval_expression(json_value: &Value,
                  *      ]},
                  *      {"Block": [<expr>, <expr>]}
                  * ]}
+                 * 
+                 * Lambda needs to be parsed into its own type. It should be evaluated as an expression.
+                 * Application shoud be able to understand a Lambda as a function.
+                 * 
+                 * The process is as follows:
+                 *  - Get the Params and Block
+                 *  - Parse the identifiers, but don't attempt to lookup.
+                 *  - Create bindings for the identifiers
                  */
 
                 ExprResult::Bool(false)
