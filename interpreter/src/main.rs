@@ -22,7 +22,8 @@ enum ExprResult {
     Int(i64),
     String(String),
     FunctionPointer(usize),  // TODO: point this to some other list of functions.
-    Bool(bool)
+    Bool(bool),
+    Lambda(Value, Value)  // Param list, Block that haven't ben eval'd yet.
 }
 
 
@@ -120,6 +121,26 @@ fn equals(args: Vec<ExprResult>) -> ExprResult {
     return result
 }
 
+fn is_zero(args: Vec<ExprResult>) -> ExprResult {
+    if args.len() != 1 {
+        eprintln!("Error: = operator only takes 2 arguments");
+        exit(1);
+    }
+
+    let expr0 = &args[0];
+    
+    let result: ExprResult = match expr0 {
+        ExprResult::Int(int0) => {
+            ExprResult::Bool(*int0 == 0)
+        }
+        _ => {
+            eprintln!("Error: = only matches numbers");
+            exit(1);
+        }
+    };
+    return result
+}
+
 /**
  * Prints the expressions using their "to_string" method.
  * Puts spaces in between each term.
@@ -158,7 +179,7 @@ fn eval_expression(json_value: &Value,
         // String
         Value::String(string_value) => ExprResult::String(string_value.to_owned()),
 
-        // Identifier or Application
+        // Identifier or Application (or others)
         Value::Object(object_value) => {
             // Docs: https://docs.rs/serde_json/latest/serde_json/struct.Map.html
             // Differentiate between function application and identifier lookup.
@@ -210,7 +231,24 @@ fn eval_expression(json_value: &Value,
                  *  - Create bindings for the identifiers
                  */
 
-                ExprResult::Bool(false)
+                 let lambda_array: Vec<Value> = match object_value.get("Lambda") {
+                    Some(value) => match value.as_array() {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Lambda is not a JSON array from parser.");
+                            exit(1);
+                        }
+                    }
+                    None => {
+                        eprintln!("Error: Lambda is no longer a Lambda. This should never happen.");
+                        exit(1);
+                    }
+                };
+
+                let param_array = &lambda_array[0];
+                let block = &lambda_array[1];
+
+                ExprResult::Lambda(param_array.clone(), block.clone())
             }
             else if object_value.contains_key("Block") {
                 // Block of code.
@@ -342,29 +380,6 @@ fn eval_expression(json_value: &Value,
                     }
                 };
 
-                // TODO
-                // - Split first part, take that as FunctionPointer
-                // - Take rest, add to new Vec, pass as params of function (if function exists [which it should])
-
-                // Determine the function by calling eval_expr. Return should be of type FunctionPointer
-                // We make the potentially unsafe assumption that application array SHOULD have something in it.
-                let function_pointer = match eval_expression(&application_array[0], environment, functions)? {
-                    ExprResult::FunctionPointer(fn_index) => fn_index,
-                    _ => {
-                        eprintln!("Error: Application is not a JSON array from parser.");
-                        exit(1);
-                    }
-                };
-
-                // Find the function to call.
-                let function = match functions.get(function_pointer) {
-                    Some(func) => func,
-                    None => {
-                        eprintln!("Error: function not defined"); // can we make this better
-                        exit(1);
-                    }
-                };
-
                 // Build list of arguments
                 // If arguments are not yet evaluated (they shouldnt be), recurively call eval_expression
                 let mut arg_list: Vec<ExprResult> = Vec::new();
@@ -380,11 +395,96 @@ fn eval_expression(json_value: &Value,
                     } 
                 }
 
-                // Pass the function + args
-                // All functions should take as parameters "ExprResult". Functions can probably determine if they have the wrong type
-                let function_result: ExprResult = function(arg_list);
+                // Determine the function by calling eval_expr. Return should be of type FunctionPointer or Lambda
+                // We make the potentially unsafe assumption that application array SHOULD have something in it.
+                // This function_result is what we return after all evaluation.
+                let function_result: ExprResult = match eval_expression(&application_array[0], environment, functions)? {
+                    ExprResult::FunctionPointer(function_pointer) => {
+                        // Case for Built-in Functions
+                                
+                        // - Split first part, take that as FunctionPointer
+                        // - Take rest, add to new Vec, pass as params of function (if function exists [which it should])
 
-                // Build and return result to the match statement
+                        // Find the function to call.
+                        let function = match functions.get(function_pointer) {
+                            Some(func) => func,
+                            None => {
+                                eprintln!("Error: function not defined"); // can we make this better
+                                exit(1);
+                            }
+                        };
+
+                        // Pass the function + args
+                        // All functions should take as parameters "ExprResult". Functions can probably determine if they have the wrong type
+                        let built_in_result: ExprResult = function(arg_list);
+
+                        // Build and return result to the match statement
+                        built_in_result
+                    },
+                    ExprResult::Lambda(params, block) => {
+                        // Bind variables from params to a scoped environment 
+                        // That is, take the identifiers from "Parameters", match them to values passed in at end of "Application",
+                        //  and make a new copy of the environment for this scope. It will overwrite anything it needs to for shadowing.
+                        // Then, we apply this local scope to the given "Block", which we pass to be processed directly.
+                        // eval_expression already knows how to handle Blocks.
+
+                        // First, get all the names of variables we need from params list
+                        let params_identifier_array: Vec<Value> = match params.get("Parameters").unwrap().as_array() {
+                            Some(value) => value.to_owned(),
+                            None => {
+                                eprintln!("Error: Error parsing params list for lambda declaration.");
+                                exit(1);
+                            }
+                        };
+
+                        // Convert the Identifiers to strings
+                        let mut params_strings_array: Vec<String> = Vec::new();
+                        for param_identifier in params_identifier_array.iter() { 
+                            let param_string: String = match param_identifier.get("Identifier") {
+                                Some(id) => match id.as_str() {
+                                    Some(string) => string.to_string(),
+                                    None => {
+                                        eprintln!("Error: Item in params list is not a string");
+                                        exit(1);
+                                    }
+                                },
+                                None => {
+                                    eprintln!("Error: Error parsing params list (params are not identifers)");
+                                    exit(1);
+                                }
+                            };
+
+                            params_strings_array.push(param_string);
+                        }
+
+
+                        // Now, iterating through all the strings, make bindings!
+
+                        // First, make sure our arg list even matches our param list size
+                        if params_strings_array.len() != arg_list.len() {
+                            eprintln!("Error: Function expects {} arguments, {} were passed in.", params_strings_array.len(), arg_list.len());
+                        }
+
+                        // Build a temporary set of bindings
+                        let mut local_environment = environment.clone();
+                        // local_environment.insert(String::from("x"), ExprResult::Int(100));  // this overwrites :)
+                        
+                        // stole zip() from python
+                        for (param, arg) in params_strings_array.iter().zip(arg_list.iter()) {
+                            local_environment.insert(param.clone(), arg.clone() );
+                        }
+
+                        // Run the block on the new environment
+                        let lambda_result: ExprResult = eval_expression(&block, &local_environment, functions)?;
+
+                        lambda_result
+                    },
+                    _ => {
+                        eprintln!("Error: Application can only be applied to built-ins or lambdas.");
+                        exit(1);
+                    }
+                };
+
                 function_result
             }
             else {
@@ -405,7 +505,8 @@ fn expr_result_to_string(expr_result: ExprResult) -> String {
         ExprResult::Int(int) => format!("{int}"),
         ExprResult::String(string) => format!("\"{string}\""),
         ExprResult::FunctionPointer(index) => format!("(built-in function at index {index})"),
-        ExprResult::Bool(bool_value) => format!("{bool_value}")
+        ExprResult::Bool(bool_value) => format!("{bool_value}"),
+        ExprResult::Lambda(_params, block) => format!("(lambda expression at {:p})", &block)
     }
 }
 
@@ -426,6 +527,7 @@ fn main() {
     environment.insert(String::from("false"), ExprResult::Bool(false));
     environment.insert(String::from("="), ExprResult::FunctionPointer(3));
     environment.insert(String::from("print"), ExprResult::FunctionPointer(4));
+    environment.insert(String::from("zero?"), ExprResult::FunctionPointer(5));
 
     // Functions List
     // Lots of types to ensure this works nicely.
@@ -435,6 +537,7 @@ fn main() {
     functions.push(mul);
     functions.push(equals);
     functions.push(print_expr);
+    functions.push(is_zero);
 
     // Read value into input_value
     let mut input_value = String::new();
