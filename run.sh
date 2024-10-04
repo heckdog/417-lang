@@ -2,5 +2,13 @@
 cd $(dirname $0)
 pwd
 
+# echo $(uname -a)
+
 # Run interpreter -- unix
-./interpreter/target/debug/interpreter
+if [[ $(uname -a) == *"microsoft"* ]]; then
+    ./interpreter/target/debug/interpreter.exe
+else
+    ./interpreter/target/debug/interpreter
+fi
+
+

@@ -3,10 +3,13 @@
 # Define the command that runs the parser
 # --> Change this as needed.
 parse="../parser/parse"
-interp="../csc-417-project/interpreter/target/debug/interpreter.exe"
+interp="../run.sh"
 
 # My interpreter requires S-expression input, not JSON
 # parse="$(command -v parse) -s"
+
+cd $(dirname $0)
+pwd
 
 
 # ------------------------------------------------------------------
