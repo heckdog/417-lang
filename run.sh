@@ -2,5 +2,5 @@
 cd $(dirname $0)
 pwd
 
-# Run interpreter
-./interpreter/target/debug/interpreter.exe
+# Run interpreter -- unix
+./interpreter/target/debug/interpreter

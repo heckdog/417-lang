@@ -1,4 +1,6 @@
 #!/bin/bash
+# This script installs Rust and builds the interpreter for Ubuntu system.
+# Though admittedly, it should work for any Unix system, I have only tested it on Ubuntu in the VCL.
 
 os=$(uname -s)
 kernelversion=$(uname -v)
@@ -30,4 +32,5 @@ else
 fi
 
 cd ./interpreter
-cargo build --release
+cargo build
+chmod +x ./interpreter/target/debug/interpreter
