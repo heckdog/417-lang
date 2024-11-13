@@ -17,6 +17,12 @@ use std::vec::Vec;
 
 // Source: https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html
 // This enum is used to hold the result of a expression's evaluation.
+
+
+// Flag to use Lexical Scoping
+const USE_LEXICAL_SCOPE: bool = false;
+
+
 #[derive(Clone)]  // the compiler suggested this and it worked
 enum ExprResult {
     Int(i64),
@@ -231,7 +237,7 @@ fn eval_expression(json_value: &Value,
                  *  - Create bindings for the identifiers
                  */
 
-                 let lambda_array: Vec<Value> = match object_value.get("Lambda") {
+                let lambda_array: Vec<Value> = match object_value.get("Lambda") {
                     Some(value) => match value.as_array() {
                         Some(arr) => arr.to_owned(),
                         None => {
@@ -249,6 +255,77 @@ fn eval_expression(json_value: &Value,
                 let block = &lambda_array[1];
 
                 ExprResult::Lambda(param_array.clone(), block.clone())
+            }
+            else if object_value.contains_key("Let") {
+                /*
+                 * Let Block
+                 * Semantically identical to a one-parameter lambda expression that is immediately evaluated.
+                 * 
+                    {"Let": [
+                        {"Identifier": "x"},
+                        <expr to assign>,
+                        {"Block": [<expr>, <expr>, ...]}
+                    ]}
+                 * 
+                 * We approach this by building a lambda expression internally and immediately running it.
+                 *  
+                 */
+
+                let let_array: Vec<Value> = match object_value.get("Let") {
+                    Some(value) => match value.as_array() {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Let is not a JSON array from parser.");
+                            exit(1);
+                        }
+                    }
+                    None => {
+                        eprintln!("Error: Let is no longer a Let. This should never happen.");
+                        exit(1);
+                    }
+                };
+
+                // TODO: Get the id and value to bind.
+
+                // Get the identifier
+                let identifier_object = &let_array[0];
+                let identifier_string: String = match identifier_object.get("Identifier") {
+                    Some(id) => match id.as_str() {
+                        Some(string) => string.to_string(),
+                        None => {
+                            eprintln!("Error: Item in params list is not a string");
+                            exit(1);
+                        }
+                    },
+                    None => {
+                        eprintln!("Error: Error parsing identifier (expected string identifier)");
+                        exit(1);
+                    }
+                };
+                
+                 // go ahead and evaluate the RHS in current env.
+                let right_hand_side = match eval_expression(&let_array[1], environment, functions) {
+                    Ok(expr) => expr,
+                    Err(_err) => {
+                        eprintln!("Error: Cannot bind expression expression to {}", identifier_string); 
+                        exit(1)
+                    }
+                };
+
+                // get the block to eval later, but keep it aside for now.
+                let block = &let_array[2];
+
+                // Bind the single value.
+
+                // TODO: Modify this for lexical scope.
+                // Build a temporary set of bindings and bind the new value.
+                let mut local_environment = environment.clone();
+                local_environment.insert(identifier_string.clone(), right_hand_side );
+
+                // Run the block on the new environment
+                let block_result: ExprResult = eval_expression(&block, &local_environment, functions)?;
+
+                block_result
             }
             else if object_value.contains_key("Block") {
                 // Block of code.
@@ -503,7 +580,7 @@ fn eval_expression(json_value: &Value,
 fn expr_result_to_string(expr_result: ExprResult) -> String {
     match expr_result {
         ExprResult::Int(int) => format!("{int}"),
-        ExprResult::String(string) => format!("\"{string}\""),
+        ExprResult::String(string) => format!("{string}"),
         ExprResult::FunctionPointer(index) => format!("(built-in function at index {index})"),
         ExprResult::Bool(bool_value) => format!("{bool_value}"),
         ExprResult::Lambda(_params, block) => format!("(lambda expression at {:p})", &block)
