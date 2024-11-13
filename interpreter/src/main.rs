@@ -20,7 +20,7 @@ use std::vec::Vec;
 
 
 // Flag to use Lexical Scoping
-const USE_LEXICAL_SCOPE: bool = false;
+const USE_LEXICAL_SCOPE: bool = true;
 
 
 #[derive(Clone)]  // the compiler suggested this and it worked
@@ -29,7 +29,7 @@ enum ExprResult {
     String(String),
     FunctionPointer(usize),  // TODO: point this to some other list of functions.
     Bool(bool),
-    Lambda(Value, Value)  // Param list, Block that haven't ben eval'd yet.
+    Lambda(Value, Value, HashMap<String, ExprResult>)  // Param list, Block that haven't ben eval'd yet, environment
 }
 
 
@@ -254,7 +254,7 @@ fn eval_expression(json_value: &Value,
                 let param_array = &lambda_array[0];
                 let block = &lambda_array[1];
 
-                ExprResult::Lambda(param_array.clone(), block.clone())
+                ExprResult::Lambda(param_array.clone(), block.clone(), environment.clone()) // clone the environment regardless
             }
             else if object_value.contains_key("Let") {
                 /*
@@ -498,7 +498,7 @@ fn eval_expression(json_value: &Value,
                         // Build and return result to the match statement
                         built_in_result
                     },
-                    ExprResult::Lambda(params, block) => {
+                    ExprResult::Lambda(params, block, lambda_env) => {
                         // Bind variables from params to a scoped environment 
                         // That is, take the identifiers from "Parameters", match them to values passed in at end of "Application",
                         //  and make a new copy of the environment for this scope. It will overwrite anything it needs to for shadowing.
@@ -543,7 +543,14 @@ fn eval_expression(json_value: &Value,
                         }
 
                         // Build a temporary set of bindings
-                        let mut local_environment = environment.clone();
+                        let mut local_environment;
+                        if USE_LEXICAL_SCOPE {
+                            local_environment = lambda_env.clone(); // make sure we clone to not overwrite!
+                        } 
+                        else {
+                            // dynamic scope (classic method)
+                            local_environment = environment.clone();
+                        }
                         // local_environment.insert(String::from("x"), ExprResult::Int(100));  // this overwrites :)
                         
                         // stole zip() from python
@@ -583,7 +590,7 @@ fn expr_result_to_string(expr_result: ExprResult) -> String {
         ExprResult::String(string) => format!("{string}"),
         ExprResult::FunctionPointer(index) => format!("(built-in function at index {index})"),
         ExprResult::Bool(bool_value) => format!("{bool_value}"),
-        ExprResult::Lambda(_params, block) => format!("(lambda expression at {:p})", &block)
+        ExprResult::Lambda(_params, block, _lambda_env) => format!("(lambda expression at {:p})", &block)
     }
 }
 
