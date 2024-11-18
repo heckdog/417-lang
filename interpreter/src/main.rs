@@ -609,7 +609,7 @@ fn main() {
     environment.insert(String::from("mul"), ExprResult::FunctionPointer(2));
     environment.insert(String::from("true"), ExprResult::Bool(true));
     environment.insert(String::from("false"), ExprResult::Bool(false));
-    environment.insert(String::from("="), ExprResult::FunctionPointer(3));
+    environment.insert(String::from("equal?"), ExprResult::FunctionPointer(3));
     environment.insert(String::from("print"), ExprResult::FunctionPointer(4));
     environment.insert(String::from("zero?"), ExprResult::FunctionPointer(5));
 
