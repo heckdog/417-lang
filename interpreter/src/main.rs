@@ -163,7 +163,7 @@ fn print_expr(args: Vec<ExprResult>) -> ExprResult {
 /// Evaluation ///
 
 fn eval_expression(json_value: &Value, 
-                   mut environment: &HashMap<String, ExprResult>,
+                   environment: &mut HashMap<String, ExprResult>,
                    functions: &Vec<fn(Vec<ExprResult>) -> ExprResult>) -> Result<ExprResult> {
     let result: ExprResult = match json_value {
         // Docs for Values: https://docs.rs/serde_json/latest/serde_json/value/enum.Value.html
@@ -319,11 +319,11 @@ fn eval_expression(json_value: &Value,
 
                 // TODO: Modify this for lexical scope.
                 // Build a temporary set of bindings and bind the new value.
-                let mut local_environment = environment.clone();
+                let local_environment = &mut(environment.clone());
                 local_environment.insert(identifier_string.clone(), right_hand_side );
 
                 // Run the block on the new environment
-                let block_result: ExprResult = eval_expression(&block, &local_environment, functions)?;
+                let block_result: ExprResult = eval_expression(&block, local_environment, functions)?;
 
                 block_result
             }
@@ -396,7 +396,7 @@ fn eval_expression(json_value: &Value,
                 };
 
                 // Overwrite value:
-                let mut ref_environment: &mut HashMap<std::string::String, ExprResult> = environment;
+                let ref_environment: &mut HashMap<std::string::String, ExprResult> = environment;
                 ref_environment.insert(identifier_string.clone(), right_hand_side );
 
                 current_identifier_value
@@ -635,7 +635,7 @@ fn eval_expression(json_value: &Value,
                         }
 
                         // Run the block on the new environment
-                        let lambda_result: ExprResult = eval_expression(&block, &local_environment, functions)?;
+                        let lambda_result: ExprResult = eval_expression(&block, &mut(local_environment), functions)?;
 
                         lambda_result
                     },
@@ -714,7 +714,7 @@ fn main() {
 
 
     // Parse the expression
-    let expression: ExprResult = match eval_expression(&json_value, &environment, &functions) {
+    let expression: ExprResult = match eval_expression(&json_value, &mut(environment), &functions) {
         Ok(value) => value,
         Err(err) => {
             eprintln!("Error: Something went wrong during parsing: {err}");
