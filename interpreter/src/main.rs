@@ -163,7 +163,7 @@ fn print_expr(args: Vec<ExprResult>) -> ExprResult {
 /// Evaluation ///
 
 fn eval_expression(json_value: &Value, 
-                   environment: &HashMap<String, ExprResult>,
+                   mut environment: &HashMap<String, ExprResult>,
                    functions: &Vec<fn(Vec<ExprResult>) -> ExprResult>) -> Result<ExprResult> {
     let result: ExprResult = match json_value {
         // Docs for Values: https://docs.rs/serde_json/latest/serde_json/value/enum.Value.html
@@ -326,6 +326,82 @@ fn eval_expression(json_value: &Value,
                 let block_result: ExprResult = eval_expression(&block, &local_environment, functions)?;
 
                 block_result
+            }
+            else if object_value.contains_key("Assignment") {
+                /*
+                 * Assignment Operation
+                 * Takes the CURRENT environment and assigns values to it.
+                 * Looks like:
+                    {"Assignment": [
+                        {"Identifier": "x"},
+                        <right_hand_side expr>
+                    ]}
+                 */
+
+                // TODO: 
+                // - Get the location that the identifier references
+                //     - Error out if the identifier is not found.
+                //     - Honestly this could mirror the identifier lookup.
+                // - Once we find an identifier and its LOCATION (not value), overwrite. 
+
+                // Get the array
+                let assign_array: Vec<Value> = match object_value.get("Assignment") {
+                    Some(value) => match value.as_array() {
+                        Some(arr) => arr.to_owned(),
+                        None => {
+                            eprintln!("Error: Assignment is not a JSON array from parser.");
+                            exit(1);
+                        }
+                    }
+                    None => {
+                        eprintln!("Error: Assignment is no longer an Assignment. This should never happen.");
+                        exit(1);
+                    }
+                };
+
+                // First attempt to make sure the identifier is of proper string-like form.
+                // Get the identifier
+                let identifier_object = &assign_array[0];
+                let identifier_string: String = match identifier_object.get("Identifier") {
+                    Some(id) => match id.as_str() {
+                        Some(string) => string.to_string(),
+                        None => {
+                            eprintln!("Error: Item in params list is not a string");
+                            exit(1);
+                        }
+                    },
+                    None => {
+                        eprintln!("Error: Error parsing identifier (expected string identifier)");
+                        exit(1);
+                    }
+                };
+
+                // Next, make sure identifier exists in the current environment.
+                let current_identifier_value: ExprResult = match environment.get(&identifier_string) {
+                    Some(value) => value.clone(),  // feels wrong but ok
+                    None => {
+                        eprintln!("Error: Cannot assign '{identifier_string}' -- not defined in scope. Did you mean to use 'let'?");
+                        exit(1);
+                    }
+                };
+
+                // Next, evaluate the value of RHS
+                // go ahead and evaluate the RHS in current env.
+                let right_hand_side = match eval_expression(&assign_array[1], environment, functions) {
+                    Ok(expr) => expr,
+                    Err(_err) => {
+                        eprintln!("Error: Cannot bind expression expression to {}", identifier_string); 
+                        exit(1)
+                    }
+                };
+
+                // Overwrite value:
+                let mut ref_environment: &mut HashMap<std::string::String, ExprResult> = environment;
+                ref_environment.insert(identifier_string.clone(), right_hand_side );
+
+                current_identifier_value
+
+
             }
             else if object_value.contains_key("Block") {
                 // Block of code.
